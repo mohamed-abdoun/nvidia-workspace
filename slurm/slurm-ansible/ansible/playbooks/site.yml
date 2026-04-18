@@ -1,0 +1,46 @@
+---
+# site.yml – Full Slurm cluster deployment (run from the ansible/ directory)
+# Usage: ansible-playbook playbooks/site.yml
+
+- name: Apply common configuration to all nodes
+  hosts: all
+  gather_facts: true
+  roles:
+    - common
+
+- name: Install and distribute MUNGE authentication key
+  hosts: all
+  gather_facts: false
+  roles:
+    - munge
+
+- name: Configure NFS share for slurmctld state directory
+  hosts: management
+  gather_facts: false
+  roles:
+    - nfs
+
+- name: Set up MariaDB on database node
+  hosts: database
+  gather_facts: false
+  roles:
+    - mariadb
+
+- name: Set up slurmdbd (Slurm Database Daemon)
+  hosts: database
+  gather_facts: false
+  roles:
+    - slurmdbd
+
+- name: Set up slurmctld (Slurm Controller Daemon) – primary first, then backup
+  hosts: controllers
+  gather_facts: false
+  serial: 1
+  roles:
+    - slurmctld
+
+- name: Set up slurmd (Slurm Compute Daemon) on worker nodes
+  hosts: workers
+  gather_facts: false
+  roles:
+    - slurmd

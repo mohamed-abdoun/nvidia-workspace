@@ -1,0 +1,43 @@
+---
+# slurmd/tasks/main.yml
+# Slurm Node Daemon — runs on every compute (worker) node and executes jobs.
+
+- name: Install slurmd and client tools
+  ansible.builtin.apt:
+    name:
+      - slurmd
+      - slurm-client
+    state: present
+  become: true
+
+- name: Create slurmd directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ slurm_conf_dir }}",  mode: "0755" }
+    - { path: "{{ slurm_log_dir }}",   mode: "0755" }
+    - { path: "{{ slurm_pid_dir }}",   mode: "0755" }
+    - { path: "{{ slurm_spool_node }}", mode: "0755" }
+  become: true
+
+- name: Deploy slurm.conf (identical to controllers)
+  ansible.builtin.template:
+    src: slurm.conf.j2
+    dest: "{{ slurm_conf_dir }}/slurm.conf"
+    owner: slurm
+    group: slurm
+    mode: "0644"
+  become: true
+  notify: Restart slurmd
+
+- name: Enable and start slurmd
+  ansible.builtin.systemd:
+    name: slurmd
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true

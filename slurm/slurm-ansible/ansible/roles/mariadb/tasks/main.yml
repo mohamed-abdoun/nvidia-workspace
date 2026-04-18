@@ -1,0 +1,57 @@
+---
+# mariadb/tasks/main.yml
+# Installs MariaDB on the database node and creates the Slurm accounting database.
+
+- name: Install MariaDB server and Python MySQL bindings
+  ansible.builtin.apt:
+    name:
+      - mariadb-server
+      - mariadb-client
+      - python3-pymysql
+    state: present
+  become: true
+
+- name: Enable and start MariaDB
+  ansible.builtin.systemd:
+    name: mariadb
+    state: started
+    enabled: true
+  become: true
+
+- name: Deploy MariaDB Slurm configuration
+  ansible.builtin.template:
+    src: slurm-mariadb.cnf.j2
+    dest: /etc/mysql/mariadb.conf.d/99-slurm.cnf
+    owner: root
+    group: root
+    mode: "0644"
+  become: true
+  notify: Restart MariaDB
+
+# ── Database and user ─────────────────────────────────────────────────────────
+- name: Create Slurm accounting database
+  community.mysql.mysql_db:
+    name: "{{ mariadb_slurm_db }}"
+    state: present
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+  become: true
+
+- name: Create Slurm database user
+  community.mysql.mysql_user:
+    name: "{{ mariadb_slurm_user }}"
+    password: "{{ mariadb_slurm_password }}"
+    priv: "{{ mariadb_slurm_db }}.*:ALL"
+    host: "{{ item }}"
+    state: present
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+  loop:
+    - "localhost"
+    - "{{ controller_ips[0] }}"
+    - "{{ controller_ips[1] }}"
+  become: true
+
+- name: Flush privileges
+  community.mysql.mysql_query:
+    query: "FLUSH PRIVILEGES;"
+    login_unix_socket: /var/run/mysqld/mysqld.sock
+  become: true

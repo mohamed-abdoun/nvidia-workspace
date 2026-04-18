@@ -1,0 +1,43 @@
+---
+# slurmdbd/tasks/main.yml
+# Slurm Database Daemon — collects and stores job accounting records in MariaDB.
+# Runs only on the database node.
+
+- name: Install slurmdbd
+  ansible.builtin.apt:
+    name:
+      - slurmdbd
+      - slurm-client
+    state: present
+  become: true
+
+- name: Create Slurm system directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ slurm_conf_dir }}", mode: "0755" }
+    - { path: "{{ slurm_log_dir }}",  mode: "0755" }
+    - { path: "{{ slurm_pid_dir }}",  mode: "0755" }
+  become: true
+
+- name: Deploy slurmdbd.conf
+  ansible.builtin.template:
+    src: slurmdbd.conf.j2
+    dest: "{{ slurm_conf_dir }}/slurmdbd.conf"
+    owner: slurm
+    group: slurm
+    mode: "0600"
+  become: true
+  notify: Restart slurmdbd
+
+- name: Enable and start slurmdbd
+  ansible.builtin.systemd:
+    name: slurmdbd
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true

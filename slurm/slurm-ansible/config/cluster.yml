@@ -1,0 +1,52 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Slurm cluster configuration
+# This file is the single source of truth for all provisioning (Vagrant/Terraform)
+# and configuration (Ansible).
+# ─────────────────────────────────────────────────────────────────────────────
+
+cluster:
+  name: slurm-cluster
+  slurm_version: "23.11"   # Ubuntu 24.04 apt package series
+
+# ── Provider ─────────────────────────────────────────────────────────────────
+# kvm    → VMs provisioned via Terraform + libvirt/KVM  (Linux host)
+# vmware → VMs provisioned via Vagrant + VMware Fusion  (macOS Apple Silicon)
+#           Requires: vagrant plugin install vagrant-vmware-desktop
+provider: kvm
+
+# ── Network ──────────────────────────────────────────────────────────────────
+# All VMs sit on this /24.  Must be within your hypervisor's host-only range.
+# Different subnet from the k8s cluster (192.168.56.0/24) to avoid conflicts.
+network:
+  subnet: "192.168.57"              # first three octets
+  controllers_first_octet: 11       # slurmctld-1 → .11, slurmctld-2 → .12
+  db_octet: 13                      # slurmdbd    → .13
+  workers_first_octet: 21           # worker-1    → .21, worker-2    → .22
+
+# ── Node sizing ───────────────────────────────────────────────────────────────
+nodes:
+  controllers:
+    count: 2                # Primary + Backup slurmctld (do NOT run user jobs here)
+    cpus: 1
+    memory: 1024            # MB
+
+  database:
+    cpus: 1
+    memory: 1024            # MB (MariaDB + slurmdbd)
+
+  workers:
+    count: 2                # Compute nodes that execute user workloads
+    cpus: 2
+    memory: 2048            # MB — raise for GPU workloads
+
+# ── SSH ───────────────────────────────────────────────────────────────────────
+ssh:
+  user: ubuntu
+  private_key: "~/.ssh/id_rsa"
+  public_key:  "~/.ssh/id_rsa.pub"
+
+# ── Architecture ──────────────────────────────────────────────────────────────
+# "auto"  → detected at runtime from `uname -m` (recommended)
+# "amd64" → force x86-64
+# "arm64" → force AArch64
+arch: auto

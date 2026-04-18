@@ -1,0 +1,63 @@
+---
+# slurmctld/tasks/main.yml
+# Slurm Controller Daemon — the scheduler.  Runs on both controllers;
+# the second acts as a hot-standby that takes over if the first fails.
+
+- name: Install slurmctld and client tools
+  ansible.builtin.apt:
+    name:
+      - slurmctld
+      - slurm-client
+    state: present
+  become: true
+
+- name: Create Slurm system directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ slurm_conf_dir }}",  mode: "0755" }
+    - { path: "{{ slurm_log_dir }}",   mode: "0755" }
+    - { path: "{{ slurm_pid_dir }}",   mode: "0755" }
+    - { path: "{{ slurm_spool_ctrl }}", mode: "0700" }
+  become: true
+
+- name: Deploy slurm.conf
+  ansible.builtin.template:
+    src: slurm.conf.j2
+    dest: "{{ slurm_conf_dir }}/slurm.conf"
+    owner: slurm
+    group: slurm
+    mode: "0644"
+  become: true
+  notify: Restart slurmctld
+
+- name: Enable and start slurmctld
+  ansible.builtin.systemd:
+    name: slurmctld
+    state: started
+    enabled: true
+    daemon_reload: true
+  become: true
+
+# ── Register cluster with accounting (primary only, after slurmdbd is up) ─────
+- name: Wait for slurmdbd to be reachable before registering cluster
+  ansible.builtin.wait_for:
+    host: "{{ db_ip }}"
+    port: "{{ slurmdbd_port }}"
+    timeout: 60
+  when: inventory_hostname == first_controller
+
+- name: Register cluster in accounting database
+  ansible.builtin.command: >
+    sacctmgr -i add cluster {{ cluster_name }}
+  become: true
+  register: sacctmgr_result
+  changed_when: "'Adding Cluster' in sacctmgr_result.stdout"
+  failed_when:
+    - sacctmgr_result.rc != 0
+    - "'already exists' not in sacctmgr_result.stderr"
+  when: inventory_hostname == first_controller

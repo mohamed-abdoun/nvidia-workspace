@@ -1,0 +1,114 @@
+# -*- mode: ruby -*-
+# vi: set ft=ruby :
+#
+# Provider: VMware Fusion on Apple Silicon (M-series).
+# Requires the vagrant-vmware-desktop plugin:
+#   vagrant plugin install vagrant-vmware-desktop
+#
+require 'yaml'
+
+cfg = YAML.load_file(File.join(__dir__, '..', 'config', 'cluster.yml'))
+
+# ── Box selection ─────────────────────────────────────────────────────────────
+# M4 is ARM64; always use the arm64 box.
+# Override by setting arch: amd64 in config/cluster.yml if running on x86.
+cfg_arch    = cfg.dig('arch') || 'auto'
+host_arch   = `uname -m`.strip
+is_arm      = cfg_arch == 'auto' ? %w[aarch64 arm64].include?(host_arch) : (cfg_arch == 'arm64')
+DEFAULT_BOX = is_arm ? 'bento/ubuntu-24.04-arm64' : 'bento/ubuntu-24.04'
+
+SUBNET        = cfg['network']['subnet']
+CTRL_START    = cfg['network']['controllers_first_octet']
+DB_OCTET      = cfg['network']['db_octet']
+WORKERS_START = cfg['network']['workers_first_octet']
+CTRL_COUNT    = cfg['nodes']['controllers']['count']
+WORKER_COUNT  = cfg['nodes']['workers']['count']
+CTRL_CPUS     = cfg['nodes']['controllers']['cpus']
+CTRL_MEM      = cfg['nodes']['controllers']['memory']
+DB_CPUS       = cfg['nodes']['database']['cpus']
+DB_MEM        = cfg['nodes']['database']['memory']
+WORKER_CPUS   = cfg['nodes']['workers']['cpus']
+WORKER_MEM    = cfg['nodes']['workers']['memory']
+SSH_PUB_KEY   = File.expand_path(cfg['ssh']['public_key'])
+
+# Build node list for /etc/hosts injection
+ALL_NODES = []
+CTRL_COUNT.times   { |i| ALL_NODES << { name: "slurmctld-#{i+1}", ip: "#{SUBNET}.#{CTRL_START + i}" } }
+ALL_NODES << { name: 'slurmdbd', ip: "#{SUBNET}.#{DB_OCTET}" }
+WORKER_COUNT.times { |i| ALL_NODES << { name: "worker-#{i+1}",    ip: "#{SUBNET}.#{WORKERS_START + i}" } }
+
+HOSTS_SNIPPET = ALL_NODES.map { |n| "#{n[:ip]} #{n[:name]}" }.join("\n")
+
+Vagrant.configure("2") do |config|
+  config.vm.box              = DEFAULT_BOX
+  config.vm.box_check_update = false
+
+  # VMware Fusion is the default provider for this cluster.
+  # Run with: vagrant up --provider=vmware_desktop
+  config.vm.provider "vmware_desktop" do |v|
+    v.gui = false
+    # Allow VMware to pick the best virtual hardware version for the host.
+    v.vmx["virtualHW.version"] = "21"
+  end
+
+  pub_key = File.exist?(SSH_PUB_KEY) ? File.read(SSH_PUB_KEY).strip : ""
+
+  common_script = <<~SHELL
+    set -e
+    mkdir -p /home/ubuntu/.ssh
+    echo "#{pub_key}" >> /home/ubuntu/.ssh/authorized_keys
+    chmod 700 /home/ubuntu/.ssh
+    chmod 600 /home/ubuntu/.ssh/authorized_keys
+    chown -R ubuntu:ubuntu /home/ubuntu/.ssh
+    grep -qF 'slurmctld-1' /etc/hosts || cat >> /etc/hosts <<'HOSTS'
+#{HOSTS_SNIPPET}
+HOSTS
+    apt-get update -qq && apt-get install -y -qq python3 python3-apt
+  SHELL
+
+  # ── Controllers (slurmctld-1, slurmctld-2) ────────────────────────────────────
+  CTRL_COUNT.times do |i|
+    idx  = i + 1
+    ip   = "#{SUBNET}.#{CTRL_START + i}"
+    name = "slurmctld-#{idx}"
+    config.vm.define name do |c|
+      c.vm.hostname = name
+      c.vm.network "private_network", ip: ip
+      c.vm.provider "vmware_desktop" do |v|
+        v.vmx["displayName"] = "slurm-#{name}"
+        v.vmx["numvcpus"]    = CTRL_CPUS.to_s
+        v.vmx["memsize"]     = CTRL_MEM.to_s
+      end
+      c.vm.provision "shell", inline: common_script
+    end
+  end
+
+  # ── Database node (slurmdbd) ───────────────────────────────────────────────────
+  config.vm.define "slurmdbd" do |db|
+    db.vm.hostname = "slurmdbd"
+    db.vm.network "private_network", ip: "#{SUBNET}.#{DB_OCTET}"
+    db.vm.provider "vmware_desktop" do |v|
+      v.vmx["displayName"] = "slurm-slurmdbd"
+      v.vmx["numvcpus"]    = DB_CPUS.to_s
+      v.vmx["memsize"]     = DB_MEM.to_s
+    end
+    db.vm.provision "shell", inline: common_script
+  end
+
+  # ── Workers ───────────────────────────────────────────────────────────────────
+  WORKER_COUNT.times do |i|
+    idx  = i + 1
+    ip   = "#{SUBNET}.#{WORKERS_START + i}"
+    name = "worker-#{idx}"
+    config.vm.define name do |w|
+      w.vm.hostname = name
+      w.vm.network "private_network", ip: ip
+      w.vm.provider "vmware_desktop" do |v|
+        v.vmx["displayName"] = "slurm-#{name}"
+        v.vmx["numvcpus"]    = WORKER_CPUS.to_s
+        v.vmx["memsize"]     = WORKER_MEM.to_s
+      end
+      w.vm.provision "shell", inline: common_script
+    end
+  end
+end

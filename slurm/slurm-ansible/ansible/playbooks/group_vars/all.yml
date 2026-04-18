@@ -1,0 +1,35 @@
+# group_vars/all.yml
+# Cluster-wide variables. Inventory script injects versions and IPs; this file
+# holds directory paths, Slurm tuning knobs, and database credentials.
+
+# ── Directories ────────────────────────────────────────────────────────────────
+slurm_conf_dir:      /etc/slurm
+slurm_log_dir:       /var/log/slurm
+slurm_spool_ctrl:    /var/spool/slurmctld     # shared via NFS between controllers
+slurm_spool_node:    /var/spool/slurmd
+slurm_pid_dir:       /run/slurm
+bin_dir:             /usr/local/bin
+systemd_dir:         /etc/systemd/system
+
+# ── Architecture ──────────────────────────────────────────────────────────────
+goarch: "{{ 'arm64' if (ansible_architecture | default('x86_64')) == 'aarch64' else 'amd64' }}"
+
+# ── MUNGE ─────────────────────────────────────────────────────────────────────
+munge_key_dir:  /etc/munge
+munge_key_path: /etc/munge/munge.key
+# munge.key is generated on first_controller then fetched and pushed to all nodes
+
+# ── Database (MariaDB on slurmdbd node) ───────────────────────────────────────
+mariadb_slurm_db:       slurm_acct_db
+mariadb_slurm_user:     slurm
+mariadb_slurm_password: "SlurmDB@2024!"   # change for production
+
+# ── Slurm ports ───────────────────────────────────────────────────────────────
+slurmctld_port: 6817
+slurmd_port:    6818
+slurmdbd_port:  6819
+
+# ── Compute node memory (MB) reserved for Slurm ───────────────────────────────
+# workers_memory comes from inventory.py (cluster.yml nodes.workers.memory).
+# Subtract 256 MB headroom for the OS.
+slurm_node_memory: "{{ (workers_memory | int) - 256 }}"

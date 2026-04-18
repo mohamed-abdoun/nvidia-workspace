@@ -1,0 +1,72 @@
+# ── Terraform ─────────────────────────────────────────────────────────────────
+terraform/.terraform/
+terraform/.terraform.lock.hcl
+terraform/terraform.tfstate
+terraform/terraform.tfstate.backup
+terraform/terraform.tfstate.d/
+*.tfvars
+*.tfvars.json
+*.tfplan
+override.tf
+override.tf.json
+
+# ── Ansible ───────────────────────────────────────────────────────────────────
+ansible/pki/
+*.retry
+vault_pass*
+vault-pass*
+.vault_pass*
+.vault-pass*
+*vault_password*
+*vault_secret*
+ansible/inventory/cluster.yml   # generated from terraform output — contains IPs
+
+# ── Ansible fact cache ────────────────────────────────────────────────────────
+ansible/fact_cache/
+/tmp/ansible_facts_cache/
+
+# ── Secrets / credentials ─────────────────────────────────────────────────────
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+*.cer
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+munge.key
+*.secret
+secrets.*
+secrets/
+credentials
+credentials.*
+.env
+.env.*
+!.env.example
+
+# ── Vagrant ───────────────────────────────────────────────────────────────────
+vagrant/.vagrant/
+
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+
+# ── Editor / OS ───────────────────────────────────────────────────────────────
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+*.iml

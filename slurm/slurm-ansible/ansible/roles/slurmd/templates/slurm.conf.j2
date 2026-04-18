@@ -1,0 +1,81 @@
+# slurm.conf – Main Slurm configuration file
+# Identical copy deployed to ALL nodes (controllers and workers).
+# Managed by Ansible – do not edit by hand.
+
+# ── Cluster identity ──────────────────────────────────────────────────────────
+ClusterName={{ cluster_name }}
+
+# ── Controller (HA: primary + backup) ────────────────────────────────────────
+{% for ip in controller_ips %}
+SlurmctldHost=slurmctld-{{ loop.index }}({{ ip }})
+{% endfor %}
+SlurmctldPort={{ slurmctld_port }}
+
+# ── Authentication ────────────────────────────────────────────────────────────
+AuthType=auth/munge
+CryptoType=crypto/munge
+
+# ── Logging and PID files ─────────────────────────────────────────────────────
+SlurmctldLogFile={{ slurm_log_dir }}/slurmctld.log
+SlurmdLogFile={{ slurm_log_dir }}/slurmd.log
+SlurmctldPidFile={{ slurm_pid_dir }}/slurmctld.pid
+SlurmdPidFile={{ slurm_pid_dir }}/slurmd.pid
+SlurmctldDebug=info
+SlurmdDebug=info
+
+# ── Spool and state directories ────────────────────────────────────────────────
+StateSaveLocation={{ slurm_spool_ctrl }}
+SlurmdSpoolDir={{ slurm_spool_node }}
+
+# ── User / group ──────────────────────────────────────────────────────────────
+SlurmUser=slurm
+SlurmdUser=root
+
+# ── Accounting ────────────────────────────────────────────────────────────────
+AccountingStorageType=accounting_storage/slurmdbd
+AccountingStorageHost=slurmdbd
+AccountingStoragePort={{ slurmdbd_port }}
+AccountingStorageTRES=cpu,mem,gres/gpu
+JobAcctGatherType=jobacct_gather/cgroup
+JobAcctGatherFrequency=30
+JobCompType=jobcomp/none
+
+# ── Scheduling ────────────────────────────────────────────────────────────────
+SchedulerType=sched/backfill
+SelectType=select/cons_tres
+SelectTypeParameters=CR_Core_Memory
+PriorityType=priority/multifactor
+PriorityWeightAge=1000
+PriorityWeightFairshare=10000
+PriorityWeightJobSize=1000
+
+# ── Resource management ───────────────────────────────────────────────────────
+MpiDefault=none
+ProctrackType=proctrack/cgroup
+TaskPlugin=task/affinity,task/cgroup
+ReturnToService=2
+EnforcePartLimits=YES
+
+# ── Timeouts ──────────────────────────────────────────────────────────────────
+InactiveLimit=0
+KillWait=30
+MinJobAge=300
+SlurmctldTimeout=120
+SlurmdTimeout=300
+Waittime=0
+
+# ── Ports ─────────────────────────────────────────────────────────────────────
+SlurmdPort={{ slurmd_port }}
+
+# ── Compute nodes ─────────────────────────────────────────────────────────────
+{% for ip in worker_ips %}
+NodeName=worker-{{ loop.index }} NodeAddr={{ ip }} CPUs={{ workers_cpus }} RealMemory={{ slurm_node_memory }} State=UNKNOWN
+{% endfor %}
+
+# ── Partitions ────────────────────────────────────────────────────────────────
+PartitionName=compute \
+  Nodes=worker-[1-{{ worker_ips | length }}] \
+  Default=YES \
+  MaxTime=INFINITE \
+  State=UP \
+  OverSubscribe=NO

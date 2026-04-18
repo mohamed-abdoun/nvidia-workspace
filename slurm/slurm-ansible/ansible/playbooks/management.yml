@@ -1,0 +1,40 @@
+---
+# management.yml – Re-deploy the management layer only (controllers + database).
+# Usage: ansible-playbook playbooks/management.yml
+
+- name: Apply common configuration to management nodes
+  hosts: management
+  gather_facts: true
+  roles:
+    - common
+
+- name: Install and distribute MUNGE key
+  hosts: management
+  gather_facts: false
+  roles:
+    - munge
+
+- name: Configure NFS share for slurmctld state directory
+  hosts: management
+  gather_facts: false
+  roles:
+    - nfs
+
+- name: Set up MariaDB
+  hosts: database
+  gather_facts: false
+  roles:
+    - mariadb
+
+- name: Set up slurmdbd
+  hosts: database
+  gather_facts: false
+  roles:
+    - slurmdbd
+
+- name: Set up slurmctld
+  hosts: controllers
+  gather_facts: false
+  serial: 1
+  roles:
+    - slurmctld

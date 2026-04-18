@@ -1,0 +1,21 @@
+---
+# workers.yml – Re-deploy compute nodes only.
+# Usage: ansible-playbook playbooks/workers.yml
+
+- name: Apply common configuration to worker nodes
+  hosts: workers
+  gather_facts: true
+  roles:
+    - common
+
+- name: Synchronise MUNGE key to workers
+  hosts: workers
+  gather_facts: false
+  roles:
+    - munge
+
+- name: Set up slurmd
+  hosts: workers
+  gather_facts: false
+  roles:
+    - slurmd

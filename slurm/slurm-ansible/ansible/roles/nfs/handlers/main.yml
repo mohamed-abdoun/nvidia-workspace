@@ -1,0 +1,4 @@
+---
+- name: Export NFS shares
+  ansible.builtin.command: exportfs -rav
+  become: true

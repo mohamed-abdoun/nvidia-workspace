@@ -1,0 +1,6 @@
+---
+- name: Restart slurmd
+  ansible.builtin.systemd:
+    name: slurmd
+    state: restarted
+  become: true

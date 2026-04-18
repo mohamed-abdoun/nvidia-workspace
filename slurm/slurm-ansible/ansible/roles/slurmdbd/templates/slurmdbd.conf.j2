@@ -1,0 +1,19 @@
+# slurmdbd.conf – Slurm Database Daemon configuration
+# Managed by Ansible – do not edit by hand.
+# Permissions: 0600, owner slurm:slurm (slurmdbd refuses to start otherwise).
+
+AuthType=auth/munge
+DbdHost=slurmdbd
+DbdPort={{ slurmdbd_port }}
+SlurmUser=slurm
+
+StorageType=accounting_storage/mysql
+StorageHost=localhost
+StoragePort=3306
+StorageLoc={{ mariadb_slurm_db }}
+StorageUser={{ mariadb_slurm_user }}
+StoragePass={{ mariadb_slurm_password }}
+
+LogFile={{ slurm_log_dir }}/slurmdbd.log
+PidFile={{ slurm_pid_dir }}/slurmdbd.pid
+DebugLevel=info

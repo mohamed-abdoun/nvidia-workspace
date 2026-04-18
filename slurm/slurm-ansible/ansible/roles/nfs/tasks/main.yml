@@ -1,0 +1,72 @@
+---
+# nfs/tasks/main.yml
+# Shares /var/spool/slurmctld from the primary controller (slurmctld-1) to the
+# backup controller (slurmctld-2) so both have access to the same state files.
+# This is required for Slurm HA failover to work correctly.
+
+# ── NFS server on primary controller ─────────────────────────────────────────
+- name: Install NFS server on primary controller
+  ansible.builtin.apt:
+    name: nfs-kernel-server
+    state: present
+  become: true
+  when: inventory_hostname == first_controller
+
+- name: Create slurmctld spool directory on primary controller
+  ansible.builtin.file:
+    path: "{{ slurm_spool_ctrl }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "0700"
+  become: true
+  when: inventory_hostname == first_controller
+
+- name: Export slurmctld spool directory via NFS
+  ansible.builtin.lineinfile:
+    path: /etc/exports
+    line: "{{ slurm_spool_ctrl }}  {{ controller_ips[1] }}(rw,sync,no_subtree_check,no_root_squash)"
+    create: true
+    state: present
+  become: true
+  when:
+    - inventory_hostname == first_controller
+    - controller_ips | length > 1
+  notify: Export NFS shares
+
+- name: Enable and start NFS server
+  ansible.builtin.systemd:
+    name: nfs-kernel-server
+    state: started
+    enabled: true
+  become: true
+  when: inventory_hostname == first_controller
+
+# Force exportfs to run now so the backup controller can mount before play ends
+- name: Flush handlers to apply NFS exports before client mounts
+  ansible.builtin.meta: flush_handlers
+
+# ── NFS client on backup controller ──────────────────────────────────────────
+- name: Create slurmctld spool mount point on backup controller
+  ansible.builtin.file:
+    path: "{{ slurm_spool_ctrl }}"
+    state: directory
+    owner: slurm
+    group: slurm
+    mode: "0700"
+  become: true
+  when:
+    - inventory_hostname in groups['controllers']
+    - inventory_hostname != first_controller
+
+- name: Mount slurmctld spool from primary controller on backup
+  ansible.posix.mount:
+    path: "{{ slurm_spool_ctrl }}"
+    src: "{{ first_controller_ip }}:{{ slurm_spool_ctrl }}"
+    fstype: nfs
+    opts: "rw,sync,hard,intr"
+    state: mounted
+  become: true
+  when:
+    - inventory_hostname in groups['controllers']
+    - inventory_hostname != first_controller

@@ -1,0 +1,126 @@
+---
+# common/tasks/main.yml
+# Applied to every node: packages, /etc/hosts, kernel settings, firewall.
+
+# Pin slurm UID/GID before any package can create it with a random system UID.
+# MUNGE embeds the UID in auth tokens — mismatched UIDs across nodes = "Access denied".
+- name: Ensure slurm group exists with fixed GID
+  ansible.builtin.group:
+    name: slurm
+    gid: 980
+    system: true
+    state: present
+  become: true
+
+- name: Ensure slurm user exists with fixed UID
+  ansible.builtin.user:
+    name: slurm
+    uid: 980
+    group: slurm
+    system: true
+    shell: /usr/sbin/nologin
+    home: /nonexistent
+    create_home: false
+    state: present
+  become: true
+
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  become: true
+
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - wget
+      - vim
+      - tar
+      - openssl
+      - python3
+      - python3-pip
+      - nfs-common
+    state: present
+  become: true
+
+# ── /etc/hosts ────────────────────────────────────────────────────────────────
+- name: Build /etc/hosts block for all cluster nodes
+  ansible.builtin.set_fact:
+    hosts_block: |
+      # slurm cluster nodes
+      {% for ip in controller_ips %}
+      {{ ip }} slurmctld-{{ loop.index }}
+      {% endfor %}
+      {{ db_ip }} slurmdbd
+      {% for ip in worker_ips %}
+      {{ ip }} worker-{{ loop.index }}
+      {% endfor %}
+
+- name: Inject cluster nodes into /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} ANSIBLE MANAGED – slurm nodes"
+    block: "{{ hosts_block }}"
+  become: true
+
+# ── Sysctl ────────────────────────────────────────────────────────────────────
+- name: Set required sysctl parameters
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/99-slurm.conf
+    reload: true
+  loop:
+    - { key: net.ipv4.ip_forward,         value: "1" }
+    - { key: net.core.somaxconn,           value: "1024" }
+  become: true
+
+# ── Directories ───────────────────────────────────────────────────────────────
+- name: Create shared Slurm directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - "{{ slurm_conf_dir }}"
+    - "{{ slurm_log_dir }}"
+  become: true
+
+# ── Firewall ──────────────────────────────────────────────────────────────────
+- name: Allow Slurm controller ports (controllers)
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+  loop:
+    - { port: "{{ slurmctld_port }}", proto: tcp }
+    - { port: "{{ slurmdbd_port }}",  proto: tcp }
+    - { port: "2049",                 proto: tcp }   # NFS
+    - { port: "111",                  proto: tcp }   # portmapper
+  when: inventory_hostname in groups['controllers']
+  become: true
+  ignore_errors: true
+
+- name: Allow Slurm database port (database node)
+  community.general.ufw:
+    rule: allow
+    port: "{{ item.port }}"
+    proto: "{{ item.proto }}"
+  loop:
+    - { port: "{{ slurmdbd_port }}", proto: tcp }
+    - { port: "3306",                proto: tcp }   # MariaDB
+  when: inventory_hostname in groups['database']
+  become: true
+  ignore_errors: true
+
+- name: Allow slurmd port (workers)
+  community.general.ufw:
+    rule: allow
+    port: "{{ slurmd_port }}"
+    proto: tcp
+  when: inventory_hostname in groups['workers']
+  become: true
+  ignore_errors: true
